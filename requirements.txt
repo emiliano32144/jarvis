@@ -1,0 +1,39 @@
+# JARVIS - Dependencias Python
+# Instala con: pip install -r requirements.txt
+
+# Conexión con Ollama
+requests>=2.31.0
+
+# Terminal UI futurista
+rich>=13.7.0
+
+# Monitor del sistema (CPU, RAM)
+psutil>=5.9.0
+
+# Validación de datos
+pydantic>=2.5.0
+
+# Variables de entorno
+python-dotenv>=1.0.0
+
+# OÍDOS - Speech to Text (Fase 2)
+faster-whisper>=1.0.0
+sounddevice>=0.4.6
+numpy>=1.24.3
+
+# CUDA 12 runtime para faster-whisper en Windows (incluye cublas64_12.dll y cudnn)
+nvidia-cublas-cu12>=12.0.0
+nvidia-cudnn-cu12>=9.0.0
+
+# VOZ - Text to Speech (Fase 3)
+pyttsx3>=2.90          # fallback offline (Helena, SAPI)
+edge-tts>=6.1.0        # primario: AlvaroNeural masculino (requiere internet)
+pygame>=2.5.0          # reproducción de audio MP3
+
+# VOZ - Text to Speech
+# piper-tts>=1.2.0
+# scipy>=1.11.4
+
+# MEMORIA - Vector Database
+# chromadb>=0.4.15
+# sentence-transformers>=2.2.2

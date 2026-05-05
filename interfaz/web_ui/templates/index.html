@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>ZORRO — Sistema de IA</title>
+<style>
+/* ── Reset ─────────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --cyan:   #00D7FF;
+  --amber:  #FFB000;
+  --green:  #00E676;
+  --red:    #FF4444;
+  --bg:     #000918;
+  --panel:  #000f22;
+  --border: #00D7FF28;
+  --font:   'Courier New', 'Lucida Console', monospace;
+}
+
+html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--cyan); font-family: var(--font); font-size: 12px; user-select: none; }
+
+/* ── Scanline overlay ───────────────────────────────────────────────────── */
+body::after {
+  content: "";
+  position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,.06) 2px, rgba(0,0,0,.06) 4px);
+}
+
+/* ── Grid raíz ──────────────────────────────────────────────────────────── */
+#root {
+  display: grid;
+  grid-template-rows: 38px 1fr 28px;
+  height: 100vh;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+#hdr {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  letter-spacing: 2px; text-transform: uppercase; font-size: 11px;
+}
+#hdr .brand { color: var(--cyan); font-weight: bold; }
+#hdr .mark  { color: var(--amber); font-size: 10px; }
+#hdr .clock { color: var(--cyan); font-size: 15px; font-weight: bold; letter-spacing: 3px; }
+
+/* ── Main ───────────────────────────────────────────────────────────────── */
+#main {
+  display: grid;
+  grid-template-columns: 180px 1fr 320px;
+  overflow: hidden;
+}
+
+/* ── Sidebar ────────────────────────────────────────────────────────────── */
+#sidebar {
+  border-right: 1px solid var(--border);
+  background: var(--panel);
+  padding: 14px 12px;
+  display: flex; flex-direction: column; gap: 10px;
+  overflow: hidden;
+}
+.panel-title {
+  color: var(--cyan); font-size: 10px; letter-spacing: 3px;
+  display: flex; align-items: center; gap: 6px; margin-bottom: 4px;
+}
+.panel-title .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 6px var(--green); }
+
+.stat-row { margin-bottom: 8px; }
+.stat-label { color: var(--cyan); font-size: 10px; letter-spacing: 1px; display: flex; justify-content: space-between; margin-bottom: 3px; }
+.stat-label .val { color: white; }
+.bar-track { height: 4px; background: #ffffff14; border-radius: 2px; overflow: hidden; }
+.bar-fill  { height: 100%; border-radius: 2px; transition: width .6s ease; background: var(--green); }
+.bar-fill.warn  { background: var(--amber); }
+.bar-fill.crit  { background: var(--red); }
+
+.side-item { font-size: 10px; color: #aaa; display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px solid var(--border); }
+.side-item .lbl { color: var(--cyan); letter-spacing: 1px; }
+.side-item .v   { color: white; }
+
+.mem-badge {
+  margin-top: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 10px;
+  text-align: center;
+}
+.mem-badge .mem-status { color: var(--green); font-weight: bold; display: block; }
+.mem-badge .mem-count  { color: var(--cyan); font-size: 9px; }
+
+/* ── Centro ─────────────────────────────────────────────────────────────── */
+#center {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  position: relative; overflow: hidden;
+}
+
+/* Grid lines fondo */
+#center::before {
+  content: "";
+  position: absolute; inset: 0;
+  background-image:
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: radial-gradient(ellipse 60% 70% at 50% 50%, black 40%, transparent 100%);
+}
+
+/* Anillos SVG */
+#rings { position: relative; width: 280px; height: 280px; flex-shrink: 0; }
+#rings svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.ring-spin-cw  { animation: spin-cw  8s linear infinite; transform-origin: center; }
+.ring-spin-ccw { animation: spin-ccw 6s linear infinite; transform-origin: center; }
+.ring-pulse    { animation: pulse 2s ease-in-out infinite; transform-origin: center; }
+
+@keyframes spin-cw  { to { transform: rotate(360deg); } }
+@keyframes spin-ccw { to { transform: rotate(-360deg); } }
+@keyframes pulse    { 0%,100% { opacity: .5; } 50% { opacity: 1; } }
+
+/* Texto central */
+#center-text {
+  position: absolute; text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+}
+#center-logo { font-size: 22px; font-weight: bold; letter-spacing: 8px; color: var(--cyan); text-shadow: 0 0 20px var(--cyan); }
+#center-sub  { font-size: 9px; letter-spacing: 3px; color: #ffffff60; }
+#status-dot  { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); margin: 0 auto; }
+#status-dot.listening { background: var(--red);   box-shadow: 0 0 12px var(--red);   animation: blink 1s step-start infinite; }
+#status-dot.thinking  { background: var(--amber); box-shadow: 0 0 12px var(--amber); animation: blink .4s step-start infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+#status-label { font-size: 9px; letter-spacing: 3px; color: var(--cyan); }
+
+/* Botones inferiores del centro */
+#center-btns {
+  position: absolute; bottom: 20px;
+  display: flex; gap: 10px;
+}
+.cbtn {
+  padding: 4px 10px; font-size: 9px; letter-spacing: 2px; text-transform: uppercase;
+  border: 1px solid var(--border); background: var(--panel); color: var(--cyan);
+  cursor: pointer; font-family: var(--font);
+  transition: border-color .2s, color .2s, box-shadow .2s;
+}
+.cbtn:hover { border-color: var(--cyan); box-shadow: 0 0 8px var(--cyan)44; }
+.cbtn.active { border-color: var(--green); color: var(--green); }
+
+/* ── Panel derecho ───────────────────────────────────────────────────────── */
+#right {
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+
+/* Activity log */
+#log-wrap {
+  flex: 1; overflow-y: auto; padding: 10px 12px;
+  scroll-behavior: smooth;
+}
+#log-wrap::-webkit-scrollbar { width: 4px; }
+#log-wrap::-webkit-scrollbar-track { background: transparent; }
+#log-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+.msg { margin-bottom: 10px; line-height: 1.5; }
+.msg .who { font-size: 10px; letter-spacing: 2px; margin-bottom: 2px; }
+.msg.user .who { color: var(--amber); }
+.msg.zorro .who { color: var(--cyan); }
+.msg.sys .who   { color: #ffffff40; }
+.msg .body { color: #ddd; font-size: 11px; white-space: pre-wrap; word-break: break-word; }
+.msg.user .body { color: #FFB00099; }
+.msg.sys  .body { color: #ffffff40; font-size: 10px; }
+
+/* ── Markdown rendering ──────────────────────────────────────────────────── */
+.msg .body p  { margin-bottom: 6px; }
+.msg .body ul, .msg .body ol { margin: 4px 0 6px 16px; }
+.msg .body li { margin-bottom: 2px; }
+.msg .body strong { color: #fff; font-weight: bold; }
+.msg .body em { color: #aaa; font-style: italic; }
+.msg .body h1,.msg .body h2,.msg .body h3 { color: var(--cyan); margin: 8px 0 4px; font-size: 12px; letter-spacing: 1px; }
+.msg .body code:not(pre code) {
+  background: #ffffff12; color: var(--amber);
+  padding: 1px 5px; border-radius: 3px; font-size: 11px;
+}
+.msg .body pre {
+  background: #0a0a1a; border: 1px solid var(--border);
+  border-radius: 4px; margin: 6px 0; overflow-x: auto;
+}
+.msg .body pre code {
+  font-size: 11px; padding: 10px 12px; display: block;
+  background: transparent !important;
+}
+/* highlight.js overrides */
+.hljs { background: transparent !important; }
+
+/* Tool calls */
+.msg.tool-call   .who  { color: #00E676; }
+.msg.tool-call   .body { color: #00E67699; font-size: 10px; font-style: italic; }
+.msg.tool-result .who  { color: #ffffff30; font-size: 9px; }
+.msg.tool-result .body { color: #ffffff40; font-size: 10px; white-space: pre-wrap; background: #ffffff06; padding: 4px 6px; border-left: 2px solid #00D7FF22; }
+
+/* Cursor de stream */
+.cursor { display: inline-block; width: 6px; height: 12px; background: var(--cyan); animation: blink .7s step-start infinite; vertical-align: middle; margin-left: 2px; }
+
+/* Input */
+#input-area {
+  border-top: 1px solid var(--border);
+  padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.input-label { font-size: 9px; letter-spacing: 3px; color: var(--cyan); }
+#input-row { display: flex; gap: 8px; }
+#msg-input {
+  flex: 1; background: #ffffff08; border: 1px solid var(--border);
+  color: var(--amber); font-family: var(--font); font-size: 12px;
+  padding: 6px 10px; outline: none;
+  transition: border-color .2s, box-shadow .2s;
+}
+#msg-input:focus { border-color: var(--cyan); box-shadow: 0 0 8px var(--cyan)33; }
+#msg-input::placeholder { color: #ffffff30; }
+#send-btn {
+  width: 34px; background: var(--border); border: 1px solid var(--border);
+  color: var(--cyan); cursor: pointer; font-size: 14px; font-family: var(--font);
+  transition: background .2s;
+}
+#send-btn:hover { background: var(--cyan)33; }
+
+#mic-btn {
+  width: 100%; padding: 8px; font-family: var(--font); font-size: 10px;
+  letter-spacing: 3px; text-transform: uppercase;
+  background: transparent; border: 1px solid var(--border);
+  color: var(--cyan); cursor: pointer; transition: all .2s;
+}
+#mic-btn:hover  { border-color: var(--red); color: var(--red); }
+#mic-btn.active { border-color: var(--red); color: var(--red); background: var(--red)18; animation: blink .5s step-start infinite; }
+
+/* ── Image upload ────────────────────────────────────────────────────────── */
+#img-drop {
+  border: 1px dashed var(--border); padding: 8px 10px;
+  text-align: center; cursor: pointer; font-size: 10px; color: #ffffff40;
+  transition: all .2s; position: relative;
+}
+#img-drop:hover, #img-drop.drag-over {
+  border-color: var(--cyan); color: var(--cyan); background: var(--cyan)08;
+}
+#img-drop input[type=file] {
+  position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+}
+#img-preview-wrap {
+  display: none; position: relative; margin-top: 6px;
+}
+#img-preview-wrap.visible { display: block; }
+#img-preview {
+  width: 100%; max-height: 120px; object-fit: cover;
+  border: 1px solid var(--border); filter: brightness(.9);
+}
+#img-clear {
+  position: absolute; top: 4px; right: 4px;
+  background: #000918cc; border: 1px solid var(--border);
+  color: var(--red); font-size: 11px; cursor: pointer;
+  padding: 1px 6px; font-family: var(--font);
+}
+#img-clear:hover { background: var(--red)22; }
+.msg .img-thumb {
+  max-width: 180px; max-height: 120px; margin-top: 4px;
+  border: 1px solid var(--border); display: block; filter: brightness(.85);
+}
+
+/* ── Footer ─────────────────────────────────────────────────────────────── */
+#ftr {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 20px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 9px; letter-spacing: 1px; color: #ffffff40;
+}
+#ftr .model-tag { color: var(--cyan); }
+</style>
+</head>
+<body>
+<div id="root">
+
+  <!-- ── HEADER ─────────────────────────────────────────── -->
+  <div id="hdr">
+    <div>
+      <span class="mark">MARK I  ·  </span>
+      <span class="brand">Z O R R O</span>
+    </div>
+    <div class="brand" style="font-size:13px;letter-spacing:6px;">Z O R R O</div>
+    <div class="clock" id="clock">00:00:00</div>
+  </div>
+
+  <!-- ── MAIN ───────────────────────────────────────────── -->
+  <div id="main">
+
+    <!-- SIDEBAR -->
+    <div id="sidebar">
+      <div class="panel-title"><span class="dot"></span>SYS MONITOR</div>
+
+      <div class="stat-row">
+        <div class="stat-label">CPU <span class="val" id="cpu-val">0%</span></div>
+        <div class="bar-track"><div class="bar-fill" id="cpu-bar" style="width:0%"></div></div>
+      </div>
+      <div class="stat-row">
+        <div class="stat-label">MEM <span class="val" id="ram-val">0%</span></div>
+        <div class="bar-track"><div class="bar-fill" id="ram-bar" style="width:0%"></div></div>
+      </div>
+
+      <div class="side-item"><span class="lbl">GPU</span>  <span class="v" id="gpu-val">—</span></div>
+      <div class="side-item"><span class="lbl">VRAM</span> <span class="v" id="vram-val">—</span></div>
+      <div class="side-item"><span class="lbl">NET</span>  <span class="v">—</span></div>
+      <div class="side-item"><span class="lbl">UP</span>   <span class="v" id="uptime-val">00:00:00</span></div>
+      <div class="side-item"><span class="lbl">OS</span>   <span class="v">WIN</span></div>
+
+      <div class="mem-badge">
+        <span class="mem-status" id="mem-status">MEMORIA</span>
+        <span class="mem-count"  id="mem-count">— msgs</span>
+      </div>
+    </div>
+
+    <!-- CENTRO -->
+    <div id="center">
+      <div id="rings">
+        <svg viewBox="0 0 280 280">
+          <defs>
+            <filter id="glow">
+              <feGaussianBlur stdDeviation="3" result="blur"/>
+              <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+          </defs>
+
+          <!-- Anillo exterior, gira CW -->
+          <g class="ring-spin-cw">
+            <circle cx="140" cy="140" r="128" fill="none" stroke="#00D7FF" stroke-width="1" stroke-dasharray="30 10 60 10 20 10" opacity=".5" filter="url(#glow)"/>
+            <circle cx="140" cy="140" r="118" fill="none" stroke="#00D7FF22" stroke-width="1"/>
+          </g>
+
+          <!-- Anillo medio, gira CCW -->
+          <g class="ring-spin-ccw">
+            <circle cx="140" cy="140" r="95"  fill="none" stroke="#00D7FF" stroke-width="1.5" stroke-dasharray="50 15 10 15" opacity=".6" filter="url(#glow)"/>
+          </g>
+
+          <!-- Arcos estáticos de decoración -->
+          <circle cx="140" cy="140" r="75" fill="none" stroke="#00D7FF18" stroke-width="8"/>
+          <path d="M 140 65 A 75 75 0 0 1 215 140" fill="none" stroke="#00D7FF" stroke-width="2" opacity=".8" filter="url(#glow)"/>
+          <path d="M 65 140 A 75 75 0 0 1 140 215" fill="none" stroke="#FFB000" stroke-width="1.5" opacity=".6" filter="url(#glow)"/>
+
+          <!-- Anillo interior pulsante -->
+          <g class="ring-pulse">
+            <circle cx="140" cy="140" r="50" fill="none" stroke="#00D7FF" stroke-width="1" opacity=".4"/>
+          </g>
+
+          <!-- Núcleo -->
+          <circle cx="140" cy="140" r="32" fill="#00D7FF08" stroke="#00D7FF" stroke-width="1" opacity=".7"/>
+          <circle cx="140" cy="140" r="18" fill="#00D7FF15" stroke="#00D7FF50" stroke-width="1"/>
+
+          <!-- Marcas de grados (cada 30°) -->
+          <g stroke="#00D7FF" stroke-width="1" opacity=".3">
+            <line x1="140" y1="12" x2="140" y2="28"/>
+            <line x1="208" y1="32" x2="200" y2="46"/>
+            <line x1="248" y1="100" x2="234" y2="108"/>
+            <line x1="268" y1="140" x2="252" y2="140"/>
+            <line x1="248" y1="180" x2="234" y2="172"/>
+            <line x1="208" y1="248" x2="200" y2="234"/>
+            <line x1="140" y1="268" x2="140" y2="252"/>
+            <line x1="72"  y1="248" x2="80"  y2="234"/>
+            <line x1="32"  y1="180" x2="46"  y2="172"/>
+            <line x1="12"  y1="140" x2="28"  y2="140"/>
+            <line x1="32"  y1="100" x2="46"  y2="108"/>
+            <line x1="72"  y1="32"  x2="80"  y2="46"/>
+          </g>
+        </svg>
+
+        <!-- Texto dentro del anillo -->
+        <div id="center-text">
+          <div id="center-logo">Z O R R O</div>
+          <div id="center-sub">STARK INDUSTRIES</div>
+          <div id="status-dot"></div>
+          <div id="status-label">ACTIVE</div>
+        </div>
+      </div>
+
+      <!-- Botones de estado -->
+      <div id="center-btns">
+        <div class="cbtn active" id="btn-ai">AI CORE<br>ACTIVE</div>
+        <div class="cbtn active" id="btn-mem">MEMORIA<br>ACTIVA</div>
+        <div class="cbtn" id="btn-voz" onclick="toggleVoz()">VOZ<br>OFF</div>
+      </div>
+    </div>
+
+    <!-- PANEL DERECHO -->
+    <div id="right">
+      <div style="padding:8px 12px;border-bottom:1px solid var(--border);">
+        <div class="panel-title"><span class="dot"></span>ACTIVITY LOG</div>
+      </div>
+
+      <div id="log-wrap">
+        <div id="log"></div>
+      </div>
+
+      <div id="input-area">
+        <div class="input-label">▸ COMMAND INPUT</div>
+        <div id="input-row">
+          <input id="msg-input" type="text" placeholder="Type a command or question..." autocomplete="off" spellcheck="false">
+          <button id="send-btn" onclick="sendMsg()">▶</button>
+        </div>
+        <button id="mic-btn" onclick="toggleMic()">🎤  MICROPHONE</button>
+
+        <!-- Imagen drag & drop -->
+        <div id="img-drop" title="Arrastra una imagen o haz clic">
+          <input type="file" id="img-file" accept="image/*" onchange="onFileSelected(this)">
+          📎  ADJUNTAR IMAGEN
+        </div>
+        <div id="img-preview-wrap">
+          <img id="img-preview" src="" alt="preview">
+          <button id="img-clear" onclick="clearImage()">✕</button>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /main -->
+
+  <!-- ── FOOTER ─────────────────────────────────────────── -->
+  <div id="ftr">
+    <span>[F4] Mute  ·  [F11] Fullscreen  ·  Ctrl+L Clear</span>
+    <span><span class="model-tag" id="model-tag">ZORRO</span>  ·  CLASSIFIED</span>
+    <span>© STARK INDUSTRIES</span>
+  </div>
+
+</div><!-- /root -->
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>
+// ── Markdown config ───────────────────────────────────────────────────────────
+marked.setOptions({
+  breaks: true,
+  gfm: true,
+  highlight: (code, lang) => {
+    if (lang && hljs.getLanguage(lang)) {
+      return hljs.highlight(code, { language: lang }).value;
+    }
+    return hljs.highlightAuto(code).value;
+  },
+});
+
+function renderMarkdown(text) {
+  try { return marked.parse(text); }
+  catch { return escHtml(text); }
+}
+
+// ── Socket ───────────────────────────────────────────────────────────────────
+const socket = io();
+let streaming = false;
+let streamEl  = null;
+let vozEnabled = false;
+
+// ── Wake word (SpeechRecognition nativa del browser) ─────────────────────────
+const WAKE_PATTERNS = ["zorro", "sorro", "zoro", "zorró"];
+let _SR         = window.SpeechRecognition || window.webkitSpeechRecognition;
+let _recognition = null;
+let _wakeActive  = false;
+let _waitCmd     = false;   // true = siguiente utterance es el comando
+
+function initWakeWord() {
+  if (!_SR) { console.warn("SpeechRecognition no disponible"); return; }
+  _recognition = new _SR();
+  _recognition.lang = "es-AR";
+  _recognition.continuous = true;
+  _recognition.interimResults = false;
+  _recognition.maxAlternatives = 3;
+
+  _recognition.onresult = e => {
+    // Recoge todas las alternativas de los últimos resultados
+    const res = e.results[e.results.length - 1];
+    let texts = [];
+    for (let i = 0; i < res.length; i++) texts.push(res[i].transcript.toLowerCase().trim());
+    const joined = texts.join(" ");
+
+    if (_waitCmd) {
+      // Ya detectamos wake word — esto es el comando
+      _waitCmd = false;
+      const cmd = texts[0].trim();
+      if (cmd) sendVoiceCommand(cmd);
+      else setStatus("ACTIVE", "active");
+      return;
+    }
+
+    const hasWake = WAKE_PATTERNS.some(w => joined.includes(w));
+    if (!hasWake) return;
+
+    // Extraer texto después de "zorro" si lo dijo todo junto
+    let cmd = joined;
+    for (const w of WAKE_PATTERNS) {
+      cmd = cmd.replace(new RegExp(`^.*${w}\\s*`, "i"), "").trim();
+    }
+
+    if (cmd.length > 2) {
+      sendVoiceCommand(cmd);
+    } else {
+      // Solo dijo "Zorro" — esperar el comando
+      _waitCmd = true;
+      setStatus("🎤  HABLA TU COMANDO...", "active");
+      // Pulso visual en el anillo central
+      document.querySelector(".ring-outer")?.classList.add("pulse-wake");
+      setTimeout(() => {
+        document.querySelector(".ring-outer")?.classList.remove("pulse-wake");
+        if (_waitCmd) { _waitCmd = false; setStatus("ACTIVE", "active"); }
+      }, 8000);
+    }
+  };
+
+  _recognition.onend = () => {
+    if (_wakeActive) { try { _recognition.start(); } catch(_) {} }
+  };
+  _recognition.onerror = e => {
+    if (["no-speech", "audio-capture", "aborted"].includes(e.error)) return;
+    console.warn("Wake word error:", e.error);
+  };
+
+  _wakeActive = true;
+  _recognition.start();
+}
+
+function stopWakeWord() {
+  _wakeActive = false;
+  _waitCmd    = false;
+  try { _recognition && _recognition.stop(); } catch(_) {}
+}
+
+function sendVoiceCommand(text) {
+  setStatus("ACTIVE", "active");
+  addMsg("user", "🎤 {{ user }}", text);
+  if (streaming) return;
+  socket.emit("chat", { text });
+  streaming = true;
+  document.getElementById("msg-input").disabled = true;
+  setStatus("⟳  PROCESANDO...");
+}
+
+// NO auto-iniciar: Chrome bloquea mic sin gesto del usuario
+socket.on("connect", () => setStatus("ACTIVE", "active"));
+
+socket.on("ready", d => {
+  document.getElementById("gpu-val").textContent   = d.gpu || "—";
+  document.getElementById("vram-val").textContent  = d.vram ? d.vram+"GB" : "—";
+  document.getElementById("model-tag").textContent = d.model || "ZORRO";
+  if (d.mem_active) {
+    document.getElementById("mem-status").textContent = "ACTIVA";
+    document.getElementById("mem-count").textContent  = d.mem_msgs + " msgs";
+  }
+  addMsg("sys", "SISTEMA", "ZORRO inicializado · " + d.model + " · listo.");
+});
+
+socket.on("stats", d => {
+  setBar("cpu", d.cpu);
+  setBar("ram", d.ram_pct);
+  document.getElementById("cpu-val").textContent   = Math.round(d.cpu)  + "%";
+  document.getElementById("ram-val").textContent   = Math.round(d.ram_pct) + "%";
+  document.getElementById("uptime-val").textContent = d.uptime || "—";
+});
+
+let streamBuffer = "";
+
+socket.on("chunk", d => {
+  streamBuffer += d.text;
+  if (!streamEl) {
+    const wrap = addMsg("zorro", "◎ ZORRO", "");
+    streamEl = wrap.querySelector(".body");
+  }
+  // Durante el stream: texto plano con cursor
+  streamEl.innerHTML = escHtml(streamBuffer) + '<span class="cursor"></span>';
+  scrollLog();
+});
+
+socket.on("done", () => {
+  if (streamEl && streamBuffer) {
+    // Al terminar: renderizar markdown completo
+    streamEl.innerHTML = renderMarkdown(streamBuffer);
+    hljs.highlightAll();
+  }
+  streamEl    = null;
+  streamBuffer = "";
+  setStatus("ACTIVE", "active");
+  streaming = false;
+  document.getElementById("msg-input").disabled = false;
+  document.getElementById("msg-input").focus();
+});
+
+socket.on("system_msg",  d => addMsg("sys", "SISTEMA", d.text));
+socket.on("clear_chat",  () => { document.getElementById("log").innerHTML = ""; });
+socket.on("error",       d => addMsg("sys", "ERROR ✗", d.text));
+
+socket.on("briefing", d => {
+  const wrap = addMsg("zorro", "◎ BRIEFING", "");
+  const body = wrap.querySelector(".body");
+  body.innerHTML = renderMarkdown(d.text);
+  hljs.highlightAll();
+  scrollLog();
+});
+
+// Wake word detectado en servidor → browser escucha el comando
+socket.on("wake_detected", () => {
+  if (!_SR) return;
+  setStatus("🎤  ZORRO DETECTADO — HABLA TU COMANDO...");
+
+  const r = new _SR();
+  r.lang = "es-AR";
+  r.continuous = false;
+  r.interimResults = true;
+  r.maxAlternatives = 3;
+
+  r.onresult = e => {
+    let final = "", interim = "";
+    for (let i = 0; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) final += t; else interim += t;
+    }
+    if (interim) setStatus("🎤  " + interim);
+    if (final.trim()) sendVoiceCommand(final.trim());
+  };
+
+  r.onerror = e => {
+    setStatus("ACTIVE", "active");
+    if (!["no-speech", "aborted"].includes(e.error))
+      addMsg("sys", "ERROR MIC", e.error);
+  };
+
+  r.onend = () => { if (!streaming) setStatus("ACTIVE", "active"); };
+
+  try { r.start(); } catch(err) { setStatus("ACTIVE", "active"); }
+});
+
+socket.on("tool_call", d => {
+  setStatus(`⚙  ${d.name}(${d.args || ""})`);
+  addMsg("tool-call", `⚙ ${d.name}`, d.args || "sin argumentos");
+});
+
+socket.on("tool_result", d => {
+  setStatus("⟳  PROCESANDO...");
+  addMsg("tool-result", "↳ resultado", d.result);
+});
+
+// ── Input ────────────────────────────────────────────────────────────────────
+document.getElementById("msg-input").addEventListener("keydown", e => {
+  if (e.key === "Enter") sendMsg();
+});
+
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey && e.key.toLowerCase() === "l") {
+    socket.emit("command", { cmd: "clear" });
+    e.preventDefault();
+  }
+  if (e.key === "Escape") {
+    streaming = false;
+    const inp = document.getElementById("msg-input");
+    inp.disabled = false;
+    inp.focus();
+    setStatus("ACTIVE", "active");
+  }
+  if (e.ctrlKey && e.key.toLowerCase() === "q") {
+    if (confirm("¿Apagar ZORRO?")) socket.emit("command", { cmd: "shutdown" });
+    e.preventDefault();
+  }
+});
+
+
+function handleCommand(cmd) {
+  if (cmd === "clear") { socket.emit("command", { cmd: "clear" }); return; }
+  if (cmd === "voz")   { toggleVoz(); return; }
+  if (cmd === "gpu")   { socket.emit("command", { cmd: "gpu" }); return; }
+  if (cmd === "exit")  { window.close(); return; }
+  if (cmd === "help") {
+    addMsg("sys", "COMANDOS", "/clear  /voz  /gpu  /exit");
+    return;
+  }
+  addMsg("sys", "SISTEMA", "Comando desconocido: /" + cmd);
+}
+
+function toggleVoz() {
+  socket.emit("command", { cmd: "toggle_voz" });
+  vozEnabled = !vozEnabled;
+  const btn = document.getElementById("btn-voz");
+  btn.textContent = vozEnabled ? "VOZ\nON" : "VOZ\nOFF";
+  btn.classList.toggle("active", vozEnabled);
+  if (vozEnabled) {
+    socket.emit("command", { cmd: "wake_on" });
+    initWakeWord();   // browser SpeechRecognition también
+  } else {
+    socket.emit("command", { cmd: "wake_off" });
+    stopWakeWord();
+  }
+}
+
+// Ctrl+Q → apagar ZORRO (intencional)
+// La X del Chrome solo cierra la ventana; Python sigue corriendo en background
+
+// ── Botón MIC: SpeechRecognition de disparo único ────────────────────────────
+let micRecording = false;
+
+function toggleMic() {
+  if (micRecording) return;
+  if (!_SR) {
+    addMsg("sys", "ERROR", "SpeechRecognition no disponible. Usá Chrome o Edge.");
+    return;
+  }
+  micRecording = true;
+  const btn = document.getElementById("mic-btn");
+  btn.classList.add("active");
+  btn.textContent = "🎤  ESCUCHA...";
+  setStatus("🎤  HABLA AHORA...");
+
+  const r = new _SR();
+  r.lang = "es-AR";
+  r.continuous = false;
+  r.interimResults = true;
+  r.maxAlternatives = 3;
+
+  r.onresult = e => {
+    let final = "", interim = "";
+    for (let i = 0; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) final += t; else interim += t;
+    }
+    if (interim) setStatus("🎤  " + interim);
+    if (final.trim()) { _resetMicBtn(); sendVoiceCommand(final.trim()); }
+  };
+
+  r.onerror = e => {
+    _resetMicBtn();
+    addMsg("sys", "ERROR MIC", e.error + (e.message ? " — " + e.message : ""));
+  };
+
+  r.onend = _resetMicBtn;
+
+  try { r.start(); }
+  catch(err) { _resetMicBtn(); addMsg("sys", "ERROR MIC", String(err)); }
+}
+
+function _resetMicBtn() {
+  micRecording = false;
+  const btn = document.getElementById("mic-btn");
+  btn.classList.remove("active");
+  btn.textContent = "🎤  MICROPHONE";
+  if (!_wakeActive) setStatus("ACTIVE", "active");
+}
+
+// ── UI helpers ───────────────────────────────────────────────────────────────
+function addMsg(role, who, body) {
+  const log  = document.getElementById("log");
+  const div  = document.createElement("div");
+  div.className = "msg " + role;
+  div.innerHTML = `<div class="who">${who}</div><div class="body">${escHtml(body)}</div>`;
+  log.appendChild(div);
+  scrollLog();
+  return div;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+function scrollLog() {
+  const w = document.getElementById("log-wrap");
+  w.scrollTop = w.scrollHeight;
+}
+
+function setBar(id, pct) {
+  const bar = document.getElementById(id + "-bar");
+  if (!bar) return;
+  bar.style.width = Math.min(pct, 100) + "%";
+  bar.className = "bar-fill" + (pct > 90 ? " crit" : pct > 70 ? " warn" : "");
+}
+
+function setStatus(label, cls) {
+  document.getElementById("status-label").textContent = label;
+  const dot = document.getElementById("status-dot");
+  dot.className = cls || "";
+}
+
+// ── Imagen ───────────────────────────────────────────────────────────────────
+let pendingImageB64 = null;
+
+const dropZone = document.getElementById("img-drop");
+
+dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("drag-over"); });
+dropZone.addEventListener("dragleave", ()  => dropZone.classList.remove("drag-over"));
+dropZone.addEventListener("drop", e => {
+  e.preventDefault();
+  dropZone.classList.remove("drag-over");
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith("image/")) loadImageFile(file);
+});
+
+function onFileSelected(input) {
+  const file = input.files[0];
+  if (file) loadImageFile(file);
+  input.value = "";
+}
+
+function loadImageFile(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    pendingImageB64 = e.target.result;           // data:image/...;base64,...
+    document.getElementById("img-preview").src = pendingImageB64;
+    document.getElementById("img-preview-wrap").classList.add("visible");
+    dropZone.style.borderColor = "var(--amber)";
+    dropZone.style.color       = "var(--amber)";
+    dropZone.querySelector("input").disabled = true;
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearImage() {
+  pendingImageB64 = null;
+  document.getElementById("img-preview").src = "";
+  document.getElementById("img-preview-wrap").classList.remove("visible");
+  dropZone.style.borderColor = "";
+  dropZone.style.color       = "";
+  dropZone.querySelector("input").disabled = false;
+}
+
+function sendMsg() {
+  if (streaming) return;
+  const inp = document.getElementById("msg-input");
+  const txt = inp.value.trim();
+
+  // Si hay imagen pendiente, usar el evento de visión
+  if (pendingImageB64) {
+    if (!txt && !pendingImageB64) return;
+    inp.value = "";
+    inp.disabled = true;
+    streaming = true;
+    setStatus("THINKING", "thinking");
+
+    const caption = txt || "Describe esta imagen en detalle.";
+
+    // Mostrar en el log con thumbnail
+    const logEl = document.getElementById("log");
+    const div   = document.createElement("div");
+    div.className = "msg user";
+    div.innerHTML = `<div class="who">◆ {{ user|upper }}</div>
+                     <img class="img-thumb" src="${pendingImageB64}">
+                     <div class="body">${escHtml(caption)}</div>`;
+    logEl.appendChild(div);
+    scrollLog();
+
+    socket.emit("chat_image", { text: caption, image: pendingImageB64 });
+    clearImage();
+    return;
+  }
+
+  // Sin imagen: flujo normal
+  if (!txt) return;
+  inp.value = "";
+
+  if (txt.startsWith("/")) {
+    handleCommand(txt.slice(1).toLowerCase().trim());
+    return;
+  }
+
+  inp.disabled = true;
+  addMsg("user", "◆ {{ user|upper }}", txt);
+  streaming = true;
+  setStatus("THINKING", "thinking");
+  socket.emit("chat", { text: txt });
+}
+
+// ── Reloj ────────────────────────────────────────────────────────────────────
+function tick() {
+  const now = new Date();
+  const hh  = String(now.getHours()).padStart(2,"0");
+  const mm  = String(now.getMinutes()).padStart(2,"0");
+  const ss  = String(now.getSeconds()).padStart(2,"0");
+  document.getElementById("clock").textContent = hh+":"+mm+":"+ss;
+}
+tick();
+setInterval(tick, 1000);
+</script>
+</body>
+</html>
